@@ -19,6 +19,7 @@ WAKE_DELAY = 1.5  # seconds to wait after the camera turns on before moving to p
 VFOV = 41  # vertical field of view at 1× zoom; measured: 6° of tilt moves the person box by 17 % at 1.18×
 HEAD_TOP = 0.15  # where firmware tracking puts the top of the head, so a height offset of 0° matches the original framing
 DESK_TILT = -45  # degrees; DeskView only flips and straightens the image, the host has to point the camera at the desk
+RESTART_GAP = 2  # seconds the camera must be off to count as restarted; a resolution change can drop it briefly
 HERE = Path(__file__).resolve().parent
 SETTINGS_FILE = HERE / "settings.json"
 URL = f"http://127.0.0.1:{PORT}"
@@ -74,18 +75,22 @@ def run(c):
 
 
 class Server(HTTPServer):
-    was_in_use = True  # don't jump on startup if a call is already running
+    was_in_use = None  # unknown until the first check, so we don't jump on startup if a call is already running
+    off_since = float("-inf")
     next_follow, last_box = 0, None
 
     def service_actions(self):  # runs between requests, at least every 0.5 s
         in_use = cam.in_use()
-        if in_use and not self.was_in_use and "1" in settings():
+        started = in_use and self.was_in_use is False and time.monotonic() - self.off_since >= RESTART_GAP
+        if self.was_in_use and not in_use:
+            self.off_since = time.monotonic()
+        self.was_in_use = in_use
+        if started and "1" in settings():
             time.sleep(WAKE_DELAY)
             try:
                 run({"cmd": "go", "i": 1})
             except OSError as e:
                 print("Moving to start position failed:", e, file=sys.stderr)
-        self.was_in_use = in_use
         if tracking and in_use and time.time() > self.next_follow:
             try:
                 moved = self.follow(settings())
