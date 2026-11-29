@@ -8,6 +8,7 @@ A tiny macOS replacement for the official Insta360 Link Controller app. It's a f
 - **Tutorial** on first start; the **?** button in the header brings it back
 - **Responsive:** a narrow window switches to a compact one-column layout
 - **Call quality:** shows what the camera is sending right now and how to turn on HD in Zoom, Google Meet and Teams
+- **4K preview (optional):** off by default, in the *Call quality* card when the camera offers 4K
 - **Modes:** Normal, Tracking, DeskView, Whiteboard, Overhead
 - **4 saved positions:** click to recall, ⇧-click to save the current one
 - **Start position:** position ★ 1 is applied automatically whenever any app (Zoom, Teams, a browser …) starts using the camera, and whenever you switch back to *Normal*

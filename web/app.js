@@ -120,6 +120,25 @@ for (const k of ['offset', 'calm']) {
   $('#' + k).onchange = e => api({cmd: k, v: +e.target.value});
 }
 
+// 1080p unless 4K is switched on: apps share one camera format on macOS, so a smaller preview could pull a call down to 720p
+let uhd = false;
+try { uhd = localStorage.getItem('uhd') == '1' } catch {}
+const previewSize = () => uhd ? {width: {ideal: 3840}, height: {ideal: 2160}} : {width: {ideal: 1920}, height: {ideal: 1080}};
+const showRes = track => $('#res').textContent = `Live · ${track.getSettings().height}p`;
+
+$('#uhd').checked = uhd;
+$('#uhd').onchange = async e => {
+  uhd = e.target.checked;
+  try { localStorage.setItem('uhd', uhd ? '1' : '0') } catch {}
+  try {
+    const [track] = $('#video').srcObject.getVideoTracks();
+    await track.applyConstraints(previewSize());  // changes the format without restarting the camera
+    showRes(track);
+  } catch (err) {
+    toast(`Couldn't change the resolution: ${err.message}`);
+  }
+};
+
 async function preview() {
   const md = navigator.mediaDevices, msg = $('#preview-msg');
   const find = async () => (await md.enumerateDevices()).find(d => d.kind == 'videoinput' && /insta360 link/i.test(d.label));
@@ -130,10 +149,11 @@ async function preview() {
       cam = await find();
     }
     if (!cam) throw Error('Insta360 Link not found');
-    // 1080p: apps share one camera format on macOS, so a smaller preview could pull a call down to 720p
-    const stream = await md.getUserMedia({video: {deviceId: {exact: cam.deviceId}, width: {ideal: 1920}, height: {ideal: 1080}}});
+    const stream = await md.getUserMedia({video: {deviceId: {exact: cam.deviceId}, ...previewSize()}});
     $('#video').srcObject = stream;
-    $('#res').textContent = `Live · ${stream.getVideoTracks()[0].getSettings().height}p`;
+    const [track] = stream.getVideoTracks();
+    $('#uhd-option').hidden = !(track.getCapabilities?.().height?.max >= 2160);
+    showRes(track);
     msg.hidden = true;
   } catch (e) {
     msg.textContent = `Preview unavailable: ${e.message}`;
