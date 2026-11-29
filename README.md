@@ -16,7 +16,7 @@ A tiny macOS replacement for the official Insta360 Link Controller app. It's a f
 ## Requirements
 
 - macOS (tested on macOS 27 on Apple Silicon)
-- Insta360 **Link** (USB ID `2e1a:4c01`). The Link 2 uses a different ID and is untested.
+- Insta360 **Link** (USB ID `2e1a:4c01`) or **Link 2** (`2e1a:4c04`). The model is detected automatically. The Link 2 was tested on macOS 27.2.1 on Apple Silicon.
 - Python 3: `/usr/bin/python3` from the Xcode Command Line Tools works
 - libusb: `brew install libusb`
 - Google Chrome (optional): opens the controls in a slim app window. Without Chrome, the default browser is used.
@@ -111,10 +111,10 @@ The Link is a standard UVC camera with three vendor extension units. `camera.py`
 
 | Selector | Size | Meaning |
 |---|---|---|
-| 2 | 52 B | Mode: byte 0 = mode, byte 1 = flag. Normal `00 00`, tracking `01 00`, whiteboard `04 01`, overhead `05 03`, DeskView `06 10`. Reads `FF` while switching. Writing `00` only leaves the top layer (whiteboard → overhead), so the script repeats it until the camera reads back `00`. DeskView only flips the image 180° and straightens it; the official app tilts the gimbal down itself, so `link.py` does that too. |
+| 2 | 52 B (Link 2: 61 B) | Mode: byte 0 = mode, byte 1 = flag. Normal `00 00`, tracking `01 00`, whiteboard `04 01`, overhead `05 03`, DeskView `06 10`. Reads `FF` while switching. Writing `00` only leaves the top layer (whiteboard → overhead), so the script repeats it until the camera reads back `00`. DeskView only flips the image 180° and straightens it; the official app tilts the gimbal down itself, so `link.py` does that too. |
 | 19 | 1 B | Firmware tracking framing: 1 head, 2 half body, 3 full body |
 | 17 | 1 B | `XU_USB_MODE_SWITCH`: writing `01` makes the camera drop off USB and re-enumerate (~9 s). Reads back `00`; the offered formats stay the same. |
-| 20 | 17 B | Person detection: `[detected, x, y, w, h]`, with x/y/w/h as float32 fractions of the frame. Stays live while tracking is off. |
+| 20 | 17 B (Link 2: 97 B, a 17 B read works) | Person detection: `[detected, x, y, w, h]`, with x/y/w/h as float32 fractions of the frame. Stays live while tracking is off. |
 | 28 | 10 B | `XU_VIDEO_RES`: current output as `uint32 width, uint32 height, uint16 fps`. Writes are ignored; the streaming apps negotiate the format. |
 
 Other details:
@@ -123,7 +123,7 @@ Other details:
 - **Why tracking is our own:** firmware tracking pulls any manual tilt back within about a second. So the height offset is a small follow loop instead. Every 0.5 s it reads the person box from selector 20 and moves only if you've left the calm zone. After each move it waits 1.5 s.
 - **Security:** the server listens on `127.0.0.1` only. POST requests need a matching `Origin` header, which blocks other websites and DNS rebinding.
 
-The extension unit selector map builds on [vrwallace/Insta360-Link-1-and-2-Controller-for-Linux](https://github.com/vrwallace/Insta360-Link-1-and-2-Controller-for-Linux). Selector names come from the `ControlSelector` enum in [creatorsgarten/insta360-link-controller](https://github.com/creatorsgarten/insta360-link-controller/blob/main/insta360linkcontroller.proto) (selector 8 is the firmware upgrade channel, so don't write to it). The mode-layer behaviour and selectors 17, 20 and 28 were found while building this tool.
+The extension unit selector map builds on [vrwallace/Insta360-Link-1-and-2-Controller-for-Linux](https://github.com/vrwallace/Insta360-Link-1-and-2-Controller-for-Linux). Selector names come from the `ControlSelector` enum in [creatorsgarten/insta360-link-controller](https://github.com/creatorsgarten/insta360-link-controller/blob/main/insta360linkcontroller.proto) (selector 8 is the firmware upgrade channel, so don't write to it). The mode-layer behaviour and selectors 17, 20 and 28 were found while building this tool. The Link 2 mode write (61 bytes, keeping bytes 52 onward, returning to normal first) follows [tlanfer/linkctl](https://github.com/tlanfer/linkctl).
 
 ## License
 

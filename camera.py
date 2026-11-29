@@ -1,7 +1,8 @@
 """Insta360 Link hardware access: UVC control requests over libusb, plus CoreMediaIO to see whether an app is streaming."""
 import ctypes as C, ctypes.util, struct, time
 
-VID, PID = 0x2E1A, 0x4C01
+VID = 0x2E1A
+MODE_LENS = {0x4C01: 52, 0x4C04: 61}  # supported product IDs (Link, Link 2) and the size of their mode block
 CT, XU = 1, 9  # camera terminal and Insta360 extension unit IDs from the config descriptor
 PANTILT, ZOOM, MODE, PERSON, OUTPUT = (CT, 0x0D), (CT, 0x0B), (XU, 2), (XU, 20), (XU, 28)
 PAN, TILT = (-522000, 522000), (-324000, 360000)  # the camera's GET_MIN/GET_MAX, in 1/3600°
@@ -14,15 +15,28 @@ usb.libusb_control_transfer.argtypes = [C.c_void_p, C.c_uint8, C.c_uint8, C.c_ui
 usb.libusb_close.argtypes = [C.c_void_p]
 usb.libusb_strerror.restype = C.c_char_p
 usb.libusb_init(None)
-handle = None
+handle = product = None
+
+
+def connect():  # open the first supported camera, unless one is open already
+    global handle, product
+    if handle:
+        return
+    for pid in MODE_LENS:
+        if handle := usb.libusb_open_device_with_vid_pid(None, VID, pid):
+            product = pid
+            return
+    raise OSError("Insta360 Link not found")
+
+
+def mode_len():
+    connect()
+    return MODE_LENS[product]
 
 
 def xfer(rtype, req, ctrl, data):
     global handle
-    if not handle:
-        handle = usb.libusb_open_device_with_vid_pid(None, VID, PID)
-        if not handle:
-            raise OSError("Insta360 Link not found")
+    connect()
     (unit, sel), buf = ctrl, C.create_string_buffer(data, len(data))
     r = usb.libusb_control_transfer(handle, rtype, req, sel << 8, unit << 8, buf, len(data), 1000)
     if r < 0:
@@ -54,19 +68,30 @@ def set_zoom(z):
 
 
 def mode():  # firmware mode name, None while switching
-    m = get(MODE, 52)[0]
+    m = get(MODE, mode_len())[0]
     return next((k for k, v in MODES.items() if v[0] == m), None)
 
 
+def write_mode(m):
+    n = mode_len()
+    tail = get(MODE, n)[52:] if n > 52 else b""  # Link 2: keep the trailing parameter block
+    put(MODE, bytes(MODES[m]) + bytes(50) + tail)
+    if tail:
+        time.sleep(0.6)  # rapid mode writes are reported to wedge the Link 2
+
+
 def set_mode(m):
+    wanted = bytes(MODES[m])  # fail on an unknown name before writing anything
+    if mode_len() > 52 and m != "normal":
+        write_mode("normal")  # Link 2: return to normal before entering another mode
     # Mode 0 only leaves the top layer (whiteboard falls back to overhead, for example), so retry up to 3 times
     for _ in range(3):
-        put(MODE, bytes(MODES[m]) + bytes(50))
+        write_mode(m)
         for _ in range(30):  # 0xFF = still switching, takes up to ~1.5 s
-            if (cur := get(MODE, 52)[0]) != 0xFF:
+            if (cur := get(MODE, mode_len())[0]) != 0xFF:
                 break
             time.sleep(0.1)
-        if cur == MODES[m][0]:
+        if cur == wanted[0]:
             return
 
 
@@ -108,7 +133,7 @@ def in_use():
         cmio_prop(dev, "muid", uid)
         cf.CFStringGetCString(uid, buf, 256, 0x08000100)  # UTF-8
         cf.CFRelease(uid)
-        if f"VendorID_{VID} ProductID_{PID}".encode() in buf.value:
+        if any(f"VendorID_{VID} ProductID_{pid}".encode() in buf.value for pid in MODE_LENS):
             cmio_prop(dev, "gone", running)  # DeviceIsRunningSomewhere
             return bool(running.value)
     return False
